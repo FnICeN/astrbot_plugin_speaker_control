@@ -2,6 +2,7 @@ from astrbot.api.event import filter, AstrMessageEvent, MessageEventResult
 from astrbot.api.star import Context, Star, register
 from astrbot.api import logger
 from pathlib import Path
+import asyncio
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 from .client import DeviceClient
 
@@ -28,21 +29,30 @@ class MyPlugin(Star):
         message_chain = event.get_messages() # 用户所发的消息的消息链 # from astrbot.api.message_components import *
         logger.info(message_chain)
         yield event.plain_result(f"Hello, {user_name}, 你发了 {message_str}!") # 发送一条纯文本消息
-    
+
     @filter.command("登录")
     async def login(self, event: AstrMessageEvent):
         """登录指令"""
         try:
-            self.client.login()
-            logger.info("登录成功")
-            yield event.plain_result("登录成功")
+            qr_image_url, already_logged_in, message = await self.client.async_login()
+
+            if already_logged_in:
+                yield event.plain_result(message)
+                return
+
+            qr_info = f"请使用米家APP扫描以下二维码登录：\n二维码链接: {qr_image_url}\n\n等待扫码中..."
+            yield event.plain_result(qr_info)
+
+            success, result_message = await self.client.wait_for_login()
+
+            yield event.plain_result(result_message)
+
         except Exception as e:
             logger.error("登录失败: " + str(e))
             yield event.plain_result("登录失败: " + str(e))
-        
 
-    @filter.llm_tool(name="light_power_control") # 如果 name 不填，将使用函数名
-    async def operate_light(self, event: AstrMessageEvent, on: bool) -> MessageEventResult:
+    @filter.llm_tool(name="light_power_control")
+    async def operate_light(self, event: AstrMessageEvent, on: bool):
         '''控制夜灯
 
         Args:
@@ -54,7 +64,8 @@ class MyPlugin(Star):
             piid=1,
             value=on
         )
-        yield event.plain_result("夜灯控制结果: " + str(result))
+        # 直接返回结果，让模型接收到工具调用的结果
+        return f"夜灯控制结果: {result}"
 
     async def terminate(self):
         """可选择实现异步的插件销毁方法，当插件被卸载/停用时会调用。"""

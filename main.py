@@ -1,11 +1,20 @@
 from astrbot.api.event import filter, AstrMessageEvent, MessageEventResult
 from astrbot.api.star import Context, Star, register
 from astrbot.api import logger
+from pathlib import Path
+from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+from .client import DeviceClient
 
 @register("helloworld", "YourName", "一个简单的 Hello World 插件", "1.0.0")
 class MyPlugin(Star):
+    data_path = None
+    client = None
     def __init__(self, context: Context):
         super().__init__(context)
+        self.data_path = Path(get_astrbot_data_path()) / "plugin_data" / self.name
+        logger.info("插件数据路径: " + str(self.data_path))
+        self.client = DeviceClient(self.data_path / "auth.json")
+        logger.info("DeviceClient 实例已创建，登录缓存路径: " + str(self.data_path / "auth.json"))
 
     async def initialize(self):
         """可选择实现异步的插件初始化方法，当实例化该插件类之后会自动调用该方法。"""
@@ -19,6 +28,33 @@ class MyPlugin(Star):
         message_chain = event.get_messages() # 用户所发的消息的消息链 # from astrbot.api.message_components import *
         logger.info(message_chain)
         yield event.plain_result(f"Hello, {user_name}, 你发了 {message_str}!") # 发送一条纯文本消息
+    
+    @filter.command("登录")
+    async def login(self, event: AstrMessageEvent):
+        """登录指令"""
+        try:
+            self.client.login()
+            logger.info("登录成功")
+            yield event.plain_result("登录成功")
+        except Exception as e:
+            logger.error("登录失败: " + str(e))
+            yield event.plain_result("登录失败: " + str(e))
+        
+
+    @filter.llm_tool(name="light_power_control") # 如果 name 不填，将使用函数名
+    async def operate_light(self, event: AstrMessageEvent, on: bool) -> MessageEventResult:
+        '''控制夜灯
+
+        Args:
+            on(bool): 是否开灯，True为开灯，False为关灯
+        '''
+        result = self.client.set_device_property(
+            did="917336882",
+            siid=2,
+            piid=1,
+            value=on
+        )
+        yield event.plain_result("夜灯控制结果: " + str(result))
 
     async def terminate(self):
         """可选择实现异步的插件销毁方法，当插件被卸载/停用时会调用。"""

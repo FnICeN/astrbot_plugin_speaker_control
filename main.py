@@ -3,6 +3,7 @@ from astrbot.api.star import Context, Star, register
 from astrbot.api import logger
 from pathlib import Path
 import asyncio
+import os
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 from .client import DeviceClient
 
@@ -23,29 +24,94 @@ class MyPlugin(Star):
     # 注册指令的装饰器。指令名为 helloworld。注册成功后，发送 `/helloworld` 就会触发这个指令，并回复 `你好, {user_name}!`
     @filter.command("helloworld")
     async def helloworld(self, event: AstrMessageEvent):
-        """这是一个 hello world 指令""" # 这是 handler 的描述，将会被解析方便用户了解插件内容。建议填写。
+        """这是一个 hello world 指令"""
         user_name = event.get_sender_name()
-        message_str = event.message_str # 用户发的纯文本消息字符串
-        message_chain = event.get_messages() # 用户所发的消息的消息链 # from astrbot.api.message_components import *
+        message_str = event.message_str
+        message_chain = event.get_messages()
         logger.info(message_chain)
-        yield event.plain_result(f"Hello, {user_name}, 你发了 {message_str}!") # 发送一条纯文本消息
+        yield event.plain_result(f"Hello, {user_name}, 你发了 {message_str}!")
 
     @filter.command("登录")
     async def login(self, event: AstrMessageEvent):
         """登录指令"""
         try:
-            qr_image_url, already_logged_in, message = await self.client.async_login()
+            # 先发送一条消息，告知用户登录流程开始
+            yield event.plain_result("正在启动登录流程，请稍候...")
 
-            if already_logged_in:
-                yield event.plain_result(message)
-                return
+            # 执行异步登录，不使用回调函数，而是直接获取二维码
+            # 先检查是否已经登录
+            if self.client.auth_path.exists():
+                try:
+                    import json
+                    with open(self.client.auth_path, 'r', encoding='utf-8') as f:
+                        auth_data = json.load(f)
+                    if auth_data.get('serviceToken'):
+                        yield event.plain_result("Token有效，无需登录")
+                        return
+                except Exception:
+                    pass
 
-            qr_info = f"请使用米家APP扫描以下二维码登录：\n二维码链接: {qr_image_url}\n\n等待扫码中..."
-            yield event.plain_result(qr_info)
+            # 启动登录沙盒进程
+            import subprocess
+            import sys
+            import time
+            import re
 
-            success, result_message = await self.client.wait_for_login()
+            # 确保认证目录存在
+            self.client.auth_path.parent.mkdir(parents=True, exist_ok=True)
 
-            yield event.plain_result(result_message)
+            # 启动登录工作进程
+            proc = subprocess.Popen(
+                [sys.executable, "-u", "_login_worker.py", str(self.client.auth_path)],
+                cwd=os.path.dirname(__file__),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding='utf-8'
+            )
+
+            qr_found = False
+            qr_url = ""
+            start_time = time.time()
+            timeout = 60  # 60秒超时
+
+            # 读取进程输出，寻找二维码URL
+            while time.time() - start_time < timeout:
+                line = proc.stdout.readline()
+                if not line:
+                    break
+
+                logger.debug(f"[Login Worker] {line.strip()}")
+
+                # 提取二维码URL
+                if not qr_found:
+                    match = re.search(r'(https://account\.xiaomi\.com/pass/qr/login\?[^\s\'\"]+)', line)
+                    if match:
+                        qr_url = match.group(1).strip()
+                        qr_found = True
+                        yield event.plain_result(f"请使用米家APP扫描以下二维码登录：\n{qr_url}")
+
+                # 检查登录是否成功
+                if "[WORKER_SUCCESS]" in line:
+                    yield event.plain_result("登录成功")
+                    proc.terminate()
+                    return
+
+                # 检查登录是否失败
+                if "[WORKER_ERROR]" in line:
+                    yield event.plain_result(f"登录失败: {line}")
+                    proc.terminate()
+                    return
+
+                time.sleep(0.1)
+
+            # 超时处理
+            if not qr_found:
+                yield event.plain_result("无法获取二维码，请检查网络")
+            else:
+                yield event.plain_result("登录超时，请重试")
+
+            proc.terminate()
 
         except Exception as e:
             logger.error("登录失败: " + str(e))
@@ -67,5 +133,35 @@ class MyPlugin(Star):
         # 直接返回结果，让模型接收到工具调用的结果
         return f"夜灯控制结果: {result}"
 
+    @filter.command("设备列表")
+    async def get_devices(self, event: AstrMessageEvent):
+        """获取设备列表"""
+        try:
+            devices = await self.client.get_devices()
+            if devices:
+                device_info = "设备列表：\n"
+                for device in devices:
+                    device_info += f"- {device.get('name', '未知设备')} (型号: {device.get('model', '未知')}, ID: {device.get('did', '未知')})\n"
+                yield event.plain_result(device_info)
+            else:
+                yield event.plain_result("未找到设备")
+        except Exception as e:
+            logger.error("获取设备列表失败: " + str(e))
+            yield event.plain_result("获取设备列表失败: " + str(e))
+
+    @filter.command("登出")
+    async def logout(self, event: AstrMessageEvent):
+        """登出指令"""
+        try:
+            success = await self.client.logout()
+            if success:
+                yield event.plain_result("登出成功")
+            else:
+                yield event.plain_result("登出失败")
+        except Exception as e:
+            logger.error("登出失败: " + str(e))
+            yield event.plain_result("登出失败: " + str(e))
+
     async def terminate(self):
         """可选择实现异步的插件销毁方法，当插件被卸载/停用时会调用。"""
+        await self.client.terminate()

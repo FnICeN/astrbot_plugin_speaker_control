@@ -118,21 +118,21 @@ class MyPlugin(Star):
             logger.error("登录失败: " + str(e))
             yield event.plain_result("登录失败: " + str(e))
 
-    @filter.llm_tool(name="light_power_control")
-    async def operate_light(self, event: AstrMessageEvent, on: bool):
-        '''控制夜灯
+    # @filter.llm_tool(name="light_power_control")
+    # async def operate_light(self, event: AstrMessageEvent, on: bool):
+    #     '''控制夜灯
 
-        Args:
-            on(bool): 是否开灯，True为开灯，False为关灯
-        '''
-        result = self.client.set_device_property(
-            did="917336882",
-            siid=2,
-            piid=1,
-            value=on
-        )
-        # 直接返回结果，让模型接收到工具调用的结果
-        return f"夜灯控制结果: {result}"
+    #     Args:
+    #         on(bool): 是否开灯，True为开灯，False为关灯
+    #     '''
+    #     result = self.client.set_device_property(
+    #         did="917336882",
+    #         siid=2,
+    #         piid=1,
+    #         value=on
+    #     )
+    #     # 直接返回结果，让模型接收到工具调用的结果
+    #     return f"夜灯控制结果: {result}"
 
     @filter.command("设备列表")
     async def get_devices(self, event: AstrMessageEvent):
@@ -162,6 +162,38 @@ class MyPlugin(Star):
         except Exception as e:
             logger.error("登出失败: " + str(e))
             yield event.plain_result("登出失败: " + str(e))
+
+    @filter.llm_tool(name="speaker_control_speak")
+    async def operate_speaker(self, event: AstrMessageEvent, read_text: str):
+        '''控制智能音箱朗读指定文本
+
+        Args:
+            read_text(str): 要朗读的文本
+        '''
+        result = self.client.run_device_action(
+            did="865182185",
+            siid=5,
+            aiid=1,
+            action_params=[read_text]
+        )
+        # 直接返回结果，让模型接收到工具调用的结果
+        return f"智能音箱朗读结果: {result}"
+    
+    @filter.llm_tool(name="speaker_control_execute_command")
+    async def operate_speaker(self, event: AstrMessageEvent, command: str):
+        '''用自然语言控制智能音箱执行命令，如设置闹钟、询问天气等
+
+        Args:
+            command(str): 要执行的命令
+        '''
+        result = self.client.run_device_action(
+            did="865182185",
+            siid=5,
+            aiid=5,
+            action_params=[command, False]
+        )
+        # 直接返回结果，让模型接收到工具调用的结果
+        return f"智能音箱执行命令结果: {result}"
 
     async def terminate(self):
         """可选择实现异步的插件销毁方法，当插件被卸载/停用时会调用。"""

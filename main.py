@@ -89,7 +89,8 @@ class MyPlugin(Star):
                     if match:
                         qr_url = match.group(1).strip()
                         qr_found = True
-                        yield event.plain_result(f"请使用米家APP扫描以下二维码登录：\n{qr_url}")
+                        yield event.plain_result(f"请使用米家APP扫描以下二维码登录：")
+                        yield event.plain_result(qr_url)
 
                 # 检查登录是否成功
                 if "[WORKER_SUCCESS]" in line:
@@ -141,7 +142,7 @@ class MyPlugin(Star):
             if devices:
                 device_info = "设备列表：\n"
                 for device in devices:
-                    device_info += f"- {device.get('name', '未知设备')} (型号: {device.get('model', '未知')}, ID: {device.get('did', '未知')})\n"
+                    device_info += f"- {device.get('name', '未知设备')} (型号: {device.get('model', '未知')}, DID: {device.get('did', '未知')}, 在线状态: {device.get('isOnline', '未知')})\n"
                 yield event.plain_result(device_info)
             else:
                 yield event.plain_result("未找到设备")

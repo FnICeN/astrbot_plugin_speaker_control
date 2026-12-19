@@ -7,6 +7,7 @@ from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .data_manager import MiHomeDataManager
 from .client import DeviceClient
+from .device_config import DeviceConfigError, load_device_did
 
 PLUGIN_NAME = "astrbot_plugin_speaker_control"
 
@@ -55,22 +56,6 @@ class MyPlugin(Star):
         }.get(s, f"❌ 错误: {res.get('message')}")
         yield event.plain_result(msg)
 
-    # @filter.llm_tool(name="light_power_control")
-    # async def operate_light(self, event: AstrMessageEvent, on: bool):
-    #     '''控制夜灯
-
-    #     Args:
-    #         on(bool): 是否开灯，True为开灯，False为关灯
-    #     '''
-    #     result = self.client.set_device_property(
-    #         did="917336882",
-    #         siid=2,
-    #         piid=1,
-    #         value=on
-    #     )
-    #     # 直接返回结果，让模型接收到工具调用的结果
-    #     return f"夜灯控制结果: {result}"
-
     @filter.command("设备列表")
     async def get_devices(self, event: AstrMessageEvent):
         """获取设备列表"""
@@ -107,8 +92,12 @@ class MyPlugin(Star):
         Args:
             read_text(str): 要朗读的文本
         '''
+        try:
+            did = load_device_did("speaker_did")
+        except DeviceConfigError as exc:
+            return f"音箱配置错误：{exc}"
         result = self.client.run_device_action(
-            did="865182185",
+            did=did,
             siid=5,
             aiid=1,
             action_params=[read_text]
@@ -123,8 +112,12 @@ class MyPlugin(Star):
         Args:
             command(str): 要执行的命令
         '''
+        try:
+            did = load_device_did("speaker_did")
+        except DeviceConfigError as exc:
+            return f"音箱配置错误：{exc}"
         result = self.client.run_device_action(
-            did="865182185",
+            did=did,
             siid=5,
             aiid=5,
             action_params=[command, False]

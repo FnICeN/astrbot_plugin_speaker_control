@@ -1,6 +1,7 @@
 # CUSTOM
 .vscode
 demo
+/device_config.json
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

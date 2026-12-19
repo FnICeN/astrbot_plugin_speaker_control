@@ -79,37 +79,6 @@ class DeviceClient:
             return "网关已接收指令，尚未确认执行结果"
         raise DeviceControlError(f"设备返回错误 code={code}")
     
-    def get_device_property(self, did: str, siid: int, piid: int):
-        """获取设备属性
-
-        Args:
-            did: 设备ID
-            siid: 服务ID
-            piid: 属性ID
-        """
-        return self.api.get_devices_prop({
-            "did": did,
-            "siid": siid,
-            "piid": piid
-        })
-
-    async def set_device_property(self, did: str, siid: int, piid: int, value):
-        """设置设备属性
-
-        Args:
-            did: 设备ID
-            siid: 服务ID
-            piid: 属性ID
-            value: 属性值
-        """
-        payload = {
-            "did": did,
-            "siid": siid,
-            "piid": piid,
-            "value": value
-        }
-        return await self._control(lambda: self.api.set_devices_prop(payload))
-
     async def run_device_action(self, did: str, siid: int, aiid: int, action_params: list = None):
         """执行设备动作
 

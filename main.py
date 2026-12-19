@@ -37,7 +37,7 @@ def _format_online_devices(devices) -> str:
     return "\n".join(lines)
 
 
-@register(PLUGIN_NAME, "FICN", "控制米家夜灯和音箱，查询路由器在线设备", "1.0.0")
+@register(PLUGIN_NAME, "FICN", "控制米家音箱，查询路由器在线设备", "1.0.0")
 class MyPlugin(Star):
     data_path = None
     client = None
@@ -51,16 +51,6 @@ class MyPlugin(Star):
 
     async def initialize(self):
         """可选择实现异步的插件初始化方法，当实例化该插件类之后会自动调用该方法。"""
-
-    # 注册指令的装饰器。指令名为 helloworld。注册成功后，发送 `/helloworld` 就会触发这个指令，并回复 `你好, {user_name}!`
-    @filter.command("helloworld")
-    async def helloworld(self, event: AstrMessageEvent):
-        """这是一个 hello world 指令"""
-        user_name = event.get_sender_name()
-        message_str = event.message_str
-        message_chain = event.get_messages()
-        logger.info(message_chain)
-        yield event.plain_result(f"Hello, {user_name}, 你发了 {message_str}!")
 
     @filter.command("登录")
     async def mihome_login(self, event: AstrMessageEvent):
@@ -82,22 +72,6 @@ class MyPlugin(Star):
             "in_progress": "⚠️ 登录流程正在进行中，请稍候。",
         }.get(s, f"❌ 错误: {res.get('message')}")
         yield event.plain_result(msg)
-
-    @filter.llm_tool(name="light_power_control")
-    async def operate_light(self, event: AstrMessageEvent, on: bool):
-        '''控制夜灯
-
-        Args:
-            on(bool): 是否开灯，True为开灯，False为关灯
-        '''
-        did = self._did("night_light_did")
-        if not did:
-            return "夜灯配置错误：请在 AstrBot 插件设置中填写夜灯 DID"
-        try:
-            result = await self.client.set_device_property(did=did, siid=2, piid=1, value=on)
-        except DeviceClientError as e:
-            return f"夜灯控制失败：{e}"
-        return f"夜灯控制结果: {result}"
 
     def _did(self, key: str) -> str:
         did = self.config.get(key, "")

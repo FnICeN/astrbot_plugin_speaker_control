@@ -156,7 +156,7 @@ class PluginTests(ClientTestCase):
         super().setUp()
         self.plugin = main_module.MyPlugin.__new__(main_module.MyPlugin)
         self.plugin.config = {
-            "night_light_did": " light-1 ", "speaker_did": " speaker-1 ",
+            "speaker_did": " speaker-1 ",
             "router_did": "miwifi.router-1",
         }
         self.plugin.client = self.client
@@ -176,11 +176,10 @@ class PluginTests(ClientTestCase):
         self.assertEqual(await self.plugin.router_online_devices(None), "当前没有在线设备。")
 
     async def test_missing_settings(self):
-        self.plugin.config = {"speaker_did": " ", "night_light_did": 123}
+        self.plugin.config = {"speaker_did": " "}
         self.assertIn("填写路由器 DID", await self.plugin.router_online_devices(None))
         self.assertIn("填写音箱 DID", await self.plugin.speaker_speak(None, "你好"))
         self.assertIn("填写音箱 DID", await self.plugin.speaker_execute(None, "暂停"))
-        self.assertIn("填写夜灯 DID", await self.plugin.operate_light(None, True))
         self.assertFalse(self.api.mock_calls)
 
     async def test_router_errors_are_safe(self):
@@ -190,15 +189,6 @@ class PluginTests(ClientTestCase):
             result = await self.plugin.router_online_devices(None)
             self.assertIn(expected, result)
             self.assertNotIn("private data", result)
-
-    async def test_light_uses_its_own_did(self):
-        self.api.set_devices_prop.return_value = {"code": 0, "did": "light-1"}
-        result = await self.plugin.operate_light(None, False)
-        self.assertIn("成功", result)
-        self.assertNotIn("light-1", result)
-        self.api.set_devices_prop.assert_called_once_with(
-            {"did": "light-1", "siid": 2, "piid": 1, "value": False}
-        )
 
     async def test_speaker_tools_use_configured_did(self):
         self.api.run_action.return_value = {"code": 1, "did": "speaker-1"}
@@ -214,9 +204,9 @@ class PluginTests(ClientTestCase):
             {"did": "speaker-1", "siid": 5, "aiid": 5, "in": ["播放音乐", False]}
         )
 
-    def test_schema_has_three_did_settings(self):
+    def test_schema_has_speaker_and_router_did_settings(self):
         schema = json.loads((ROOT / "_conf_schema.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(schema), {"night_light_did", "speaker_did", "router_did"})
+        self.assertEqual(set(schema), {"speaker_did", "router_did"})
         for item in schema.values():
             self.assertEqual(item["default"], "")
             self.assertEqual(item["type"], "string")

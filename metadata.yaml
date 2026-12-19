@@ -1,6 +1,6 @@
 name: astrbot_plugin_speaker_control # 插件唯一识别名，以 astrbot_plugin_ 前缀开头
-display_name: 米家夜灯、音箱与路由器 # 用于展示的名字，可以是方便人类阅读的名字（需要版本 >= v4.5.0，低版本不会报错，请放心填写）
-desc: 控制米家夜灯和音箱，查询路由器在线设备 # 插件简短描述
+display_name: 米家音箱与路由器 # 用于展示的名字，可以是方便人类阅读的名字（需要版本 >= v4.5.0，低版本不会报错，请放心填写）
+desc: 控制米家音箱，查询路由器在线设备 # 插件简短描述
 version: v1.0.0 # 插件版本号。格式：v1.1.1 或者 v1.1
 author: FICN # 作者
 repo: https://github.com/FnICeN/astrbot_plugin_speaker_control # 插件的仓库地址

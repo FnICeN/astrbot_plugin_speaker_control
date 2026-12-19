@@ -1,6 +1,8 @@
-from mijiaAPI import mijiaAPI
-from pathlib import Path
+from mijiaAPI import LoginError, mijiaAPI
+from mijiaAPI.miutils import decrypt, gen_nonce, generate_enc_params, get_signed_nonce
+from requests.exceptions import Timeout
 import asyncio
+import json
 import os
 import sys
 import re
@@ -25,6 +27,13 @@ class DeviceControlError(DeviceClientError):
     pass
 
 
+def _response_code(result: Any) -> int:
+    code = result.get("code") if isinstance(result, dict) else None
+    if not re.fullmatch(r"-?[0-9]{1,12}", str(code).strip()):
+        raise DeviceClientError("米家返回的状态码格式异常")
+    return int(code)
+
+
 class DeviceClient:
     def __init__(self, data_manager: MiHomeDataManager):
         self.data_manager = data_manager
@@ -41,6 +50,34 @@ class DeviceClient:
     def _check_api(self):
         if not self.api:
             raise DeviceClientError("插件已被终止或未初始化。")
+
+    async def _call_api_locked(self, operation: Callable[[], Any]):
+        """调用方持有 _api_lock，避免在同一会话中交叉刷新授权。"""
+        self._check_idle()
+        self._check_api()
+        # mijiaAPI.login() 可能启动扫码轮询，只允许“登录”指令触发。
+        if not self.api.auth_data.get("ssecurity"):
+            raise DeviceAuthError("请先发送“登录”指令授权米家")
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(operation), timeout=20)
+        except (asyncio.TimeoutError, Timeout) as e:
+            raise DeviceClientError("米家请求超时，请检查网络") from e
+        except LoginError as e:
+            raise DeviceAuthError("米家授权失效，请重新登录") from e
+        except DeviceClientError:
+            raise
+        except Exception as e:
+            logger.warning(f"[MiHome] 请求失败: {type(e).__name__}")
+            raise DeviceClientError("米家请求失败，请检查网络和设备权限") from e
+
+    async def _control(self, operation: Callable[[], Any]) -> str:
+        async with self._api_lock:
+            code = _response_code(await self._call_api_locked(operation))
+        if code == 0:
+            return "成功"
+        if code == 1:
+            return "网关已接收指令，尚未确认执行结果"
+        raise DeviceControlError(f"设备返回错误 code={code}")
     
     def get_device_property(self, did: str, siid: int, piid: int):
         """获取设备属性
@@ -56,7 +93,7 @@ class DeviceClient:
             "piid": piid
         })
 
-    def set_device_property(self, did: str, siid: int, piid: int, value):
+    async def set_device_property(self, did: str, siid: int, piid: int, value):
         """设置设备属性
 
         Args:
@@ -65,14 +102,15 @@ class DeviceClient:
             piid: 属性ID
             value: 属性值
         """
-        return self.api.set_devices_prop({
+        payload = {
             "did": did,
             "siid": siid,
             "piid": piid,
             "value": value
-        })
+        }
+        return await self._control(lambda: self.api.set_devices_prop(payload))
 
-    def run_device_action(self, did: str, siid: int, aiid: int, action_params: list = None):
+    async def run_device_action(self, did: str, siid: int, aiid: int, action_params: list = None):
         """执行设备动作
 
         Args:
@@ -88,7 +126,7 @@ class DeviceClient:
         }
         if action_params is not None:
             payload["in"] = action_params
-        return self.api.run_action(payload)
+        return await self._control(lambda: self.api.run_action(payload))
 
     def get_homes_list(self):
         """获取所有家庭"""
@@ -290,41 +328,72 @@ class DeviceClient:
 
     async def get_devices(self) -> List[Dict[str, Any]]:
         """获取设备列表，包括自有设备和共享设备"""
-        self._check_idle()
-        self._check_api()
-        
-        try:
-            async with self._api_lock:
-                await asyncio.wait_for(asyncio.to_thread(self.api.login), timeout=15.0)
-                own = await asyncio.wait_for(asyncio.to_thread(self.api.get_devices_list), timeout=20.0)
-                if not isinstance(own, list):
-                    own = []
-
+        async with self._api_lock:
+            own = await self._call_api_locked(self.get_devices_list)
+            try:
+                shared = await self._call_api_locked(self.get_shared_devices_list)
+            except DeviceClientError as e:
+                logger.warning(f"[DeviceClient] 共享列表获取异常: {e}")
                 shared = []
-                shared_error = ""
-                if hasattr(self.api, "get_shared_devices_list"):
-                    try:
-                        shared = await asyncio.wait_for(
-                            asyncio.to_thread(self.api.get_shared_devices_list),
-                            timeout=20.0,
-                        )
-                        if not isinstance(shared, list):
-                            shared = []
-                    except Exception as e:
-                        shared_error = f"共享列表获取异常: {type(e).__name__}"
-                        logger.warning(f"[DeviceClient] {shared_error}")
+        merged = {}
+        for devices in (own, shared):
+            if isinstance(devices, list):
+                for device in devices:
+                    if isinstance(device, dict) and device.get("did"):
+                        merged[str(device["did"]).strip()] = device
+        return list(merged.values())
 
-                merged = {}
-                for d in (own + shared):
-                    if isinstance(d, dict) and d.get("did"):
-                        did_str = str(d["did"]).strip()
-                        merged[did_str] = d
+    def _router_request(self, path: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        """appgateway 直接返回 devices，不能用要求 result 字段的 mijiaAPI._request。"""
+        self.api._refresh_token()
+        secret = self.api.auth_data["ssecurity"]
+        payload = {"method": "GET", "params": params}
+        body = {"data": json.dumps(payload, separators=(",", ":"))}
+        nonce = gen_nonce()
+        signed_nonce = get_signed_nonce(secret, nonce)
+        body = generate_enc_params(path, "POST", signed_nonce, nonce, body, secret)
+        response = self.api.session.post(
+            self.api.api_base_url + path, data=body, timeout=15
+        )
+        response.raise_for_status()
+        try:
+            return response.json()
+        except ValueError:
+            try:
+                return json.loads(decrypt(secret, nonce, response.text))
+            except (ValueError, OSError, EOFError) as e:
+                raise DeviceClientError("路由器返回格式异常") from e
 
-                return list(merged.values())
-        except asyncio.TimeoutError as e:
-            raise DeviceClientError("同步设备列表超时，请检查网络") from e
-        except Exception as e:
-            raise DeviceClientError(str(e)) from e
+    async def get_router_online_devices(self, router_did: str) -> List[Dict[str, Any]]:
+        """读取指定米家路由器当前在线的设备。"""
+        if not isinstance(router_did, str) or not router_did.strip():
+            raise DeviceClientError("请在 AstrBot 插件设置中填写路由器 DID")
+        router_id = router_did.strip()
+        if router_id.lower().startswith("miwifi."):
+            router_id = router_id[len("miwifi."):].strip()
+        if not router_id or router_id.lower().startswith("miwifi.") or re.search(r"\s", router_id):
+            raise DeviceClientError("路由器 DID 格式无效")
+
+        path = "/appgateway/third/miwifi/app/s/api/device_list"
+        params = {
+            "routerID": router_id,
+            "v": "2",
+            "locale": "zh_cn",
+            "refresh": "1",
+        }
+        async with self._api_lock:
+            result = await self._call_api_locked(lambda: self._router_request(path, params))
+        code = _response_code(result)
+        if code != 0:
+            raise DeviceClientError(f"路由器返回错误 code={code}")
+        devices = result.get("devices")
+        if not isinstance(devices, list):
+            raise DeviceClientError("路由器返回的设备列表格式异常")
+        return [
+            device for device in devices
+            if isinstance(device, dict)
+            and str(device.get("online", "")).strip().lower() in ("1", "true")
+        ]
 
     async def terminate(self):
         """终止插件，清理资源"""

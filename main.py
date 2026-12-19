@@ -6,11 +6,38 @@ from pathlib import Path
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .data_manager import MiHomeDataManager
-from .client import DeviceClient
+from .client import DeviceClient, DeviceClientError
 
 PLUGIN_NAME = "astrbot_plugin_speaker_control"
 
-@register(PLUGIN_NAME, "FICN", "一个简单控制音箱的插件", "1.0.0")
+CONNECTION_TYPE_TEXT = {
+    "1": "2.4G",
+    "2": "5G",
+    "3": "访客",
+    "4": "有线",
+    "5": "ZigBee",
+}
+
+
+def _format_online_devices(devices) -> str:
+    lines = [f"📶 在线设备 {len(devices)} 台："]
+    for index, device in enumerate(devices, 1):
+        name = (
+            device.get("originName") or device.get("name")
+            or device.get("mac") or "未知设备"
+        )
+        band = CONNECTION_TYPE_TEXT.get(str(device.get("connectionType")), "未知")
+        ip = device.get("ip") or "-"
+        signal = device.get("signal")
+        signal_text = f"{signal}dBm" if type(signal) in (int, float) and signal != 0 else "-"
+        # 主机名由接入设备上报，避免换行伪造额外设备条目。
+        name = " ".join(str(name).split())
+        ip = " ".join(str(ip).split())
+        lines.append(f"{index}. {name} | {ip} | {band} | {signal_text}")
+    return "\n".join(lines)
+
+
+@register(PLUGIN_NAME, "FICN", "控制米家夜灯和音箱，查询路由器在线设备", "1.0.0")
 class MyPlugin(Star):
     data_path = None
     client = None
@@ -63,17 +90,48 @@ class MyPlugin(Star):
         Args:
             on(bool): 是否开灯，True为开灯，False为关灯
         '''
-        did = self.config.get("night_light_did", "")
-        if not isinstance(did, str) or not did.strip():
+        did = self._did("night_light_did")
+        if not did:
             return "夜灯配置错误：请在 AstrBot 插件设置中填写夜灯 DID"
-        result = self.client.set_device_property(
-            did=did.strip(),
-            siid=2,
-            piid=1,
-            value=on
-        )
-        # 直接返回结果，让模型接收到工具调用的结果
+        try:
+            result = await self.client.set_device_property(did=did, siid=2, piid=1, value=on)
+        except DeviceClientError as e:
+            return f"夜灯控制失败：{e}"
         return f"夜灯控制结果: {result}"
+
+    def _did(self, key: str) -> str:
+        did = self.config.get(key, "")
+        return did.strip() if isinstance(did, str) else ""
+
+    async def _speaker_action(self, label: str, aiid: int, params: list) -> str:
+        did = self._did("speaker_did")
+        if not did:
+            return "音箱配置错误：请在 AstrBot 插件设置中填写音箱 DID"
+        try:
+            result = await self.client.run_device_action(
+                did=did, siid=5, aiid=aiid, action_params=params
+            )
+        except DeviceClientError as e:
+            return f"智能音箱{label}失败：{e}"
+        return f"智能音箱{label}结果: {result}"
+
+    @filter.llm_tool(name="speaker_control_speak")
+    async def speaker_speak(self, event: AstrMessageEvent, read_text: str):
+        '''控制智能音箱朗读指定文本。
+
+        Args:
+            read_text(str): 要朗读的文本
+        '''
+        return await self._speaker_action("朗读", 1, [read_text])
+
+    @filter.llm_tool(name="speaker_control_execute_command")
+    async def speaker_execute(self, event: AstrMessageEvent, command: str):
+        '''用自然语言控制智能音箱执行命令。
+
+        Args:
+            command(str): 要执行的命令
+        '''
+        return await self._speaker_action("执行命令", 5, [command, False])
 
     @filter.command("设备列表")
     async def get_devices(self, event: AstrMessageEvent):
@@ -90,6 +148,22 @@ class MyPlugin(Star):
         except Exception as e:
             logger.error("获取设备列表失败: " + str(e))
             yield event.plain_result("获取设备列表失败: " + str(e))
+
+    @filter.llm_tool(name="router_online_devices")
+    async def router_online_devices(self, event: AstrMessageEvent):
+        '''查询连接到家里路由器的在线设备列表。
+
+        当用户询问“家里有哪些设备在线”“谁连着路由器”时调用。
+        返回设备名称、IP、连接方式和信号强度。
+        '''
+        did = self._did("router_did")
+        if not did:
+            return "路由器配置错误：请在 AstrBot 插件设置中填写路由器 DID"
+        try:
+            devices = await self.client.get_router_online_devices(did)
+        except DeviceClientError as e:
+            return f"查询在线设备失败：{e}"
+        return _format_online_devices(devices) if devices else "当前没有在线设备。"
 
     @filter.command("登出")
     async def logout(self, event: AstrMessageEvent):

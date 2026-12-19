@@ -207,6 +207,7 @@ class PluginTests(ClientTestCase):
     def test_schema_has_speaker_and_router_did_settings(self):
         schema = json.loads((ROOT / "_conf_schema.json").read_text(encoding="utf-8"))
         self.assertEqual(set(schema), {"speaker_did", "router_did"})
+        self.assertFalse(hasattr(main_module.MyPlugin, "operate_light"))
         for item in schema.values():
             self.assertEqual(item["default"], "")
             self.assertEqual(item["type"], "string")

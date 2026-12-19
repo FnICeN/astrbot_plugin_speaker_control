@@ -1,0 +1,9 @@
+{
+  "speaker_did": {
+    "description": "音箱 DID",
+    "type": "string",
+    "secret": true,
+    "default": "",
+    "hint": "通过“设备列表”指令查询音箱 DID。朗读和自然语言命令工具共用此设备。"
+  }
+}

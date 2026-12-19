@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 from astrbot.api.event import filter, AstrMessageEvent, MessageEventResult
 from astrbot.api.star import Context, Star, register
-from astrbot.api import logger
+from astrbot.api import logger, AstrBotConfig
 from pathlib import Path
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .data_manager import MiHomeDataManager
 from .client import DeviceClient
-from .device_config import DeviceConfigError, load_device_did
 
 PLUGIN_NAME = "astrbot_plugin_speaker_control"
 
@@ -15,8 +14,9 @@ PLUGIN_NAME = "astrbot_plugin_speaker_control"
 class MyPlugin(Star):
     data_path = None
     client = None
-    def __init__(self, context: Context):
+    def __init__(self, context: Context, config: AstrBotConfig = None):
         super().__init__(context)
+        self.config = config if config is not None else {}
         self.data_path = Path(get_astrbot_data_path()) / "plugin_data" / self.name
         logger.info("插件数据路径: " + str(self.data_path))
         self.data_manager = MiHomeDataManager(PLUGIN_NAME)
@@ -24,6 +24,10 @@ class MyPlugin(Star):
 
     async def initialize(self):
         """可选择实现异步的插件初始化方法，当实例化该插件类之后会自动调用该方法。"""
+
+    def _speaker_did(self) -> str:
+        did = self.config.get("speaker_did", "")
+        return did.strip() if isinstance(did, str) else ""
 
     # 注册指令的装饰器。指令名为 helloworld。注册成功后，发送 `/helloworld` 就会触发这个指令，并回复 `你好, {user_name}!`
     @filter.command("helloworld")
@@ -92,10 +96,9 @@ class MyPlugin(Star):
         Args:
             read_text(str): 要朗读的文本
         '''
-        try:
-            did = load_device_did("speaker_did")
-        except DeviceConfigError as exc:
-            return f"音箱配置错误：{exc}"
+        did = self._speaker_did()
+        if not did:
+            return "音箱配置错误：请在 AstrBot 插件设置中填写音箱 DID"
         result = self.client.run_device_action(
             did=did,
             siid=5,
@@ -112,10 +115,9 @@ class MyPlugin(Star):
         Args:
             command(str): 要执行的命令
         '''
-        try:
-            did = load_device_did("speaker_did")
-        except DeviceConfigError as exc:
-            return f"音箱配置错误：{exc}"
+        did = self._speaker_did()
+        if not did:
+            return "音箱配置错误：请在 AstrBot 插件设置中填写音箱 DID"
         result = self.client.run_device_action(
             did=did,
             siid=5,

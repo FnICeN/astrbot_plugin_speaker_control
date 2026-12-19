@@ -7,6 +7,7 @@ from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .data_manager import MiHomeDataManager
 from .client import DeviceClient
+from .device_config import DeviceConfigError, load_device_did
 
 PLUGIN_NAME = "astrbot_plugin_speaker_control"
 
@@ -62,8 +63,12 @@ class MyPlugin(Star):
         Args:
             on(bool): 是否开灯，True为开灯，False为关灯
         '''
+        try:
+            did = load_device_did("night_light_did")
+        except DeviceConfigError as exc:
+            return f"夜灯配置错误：{exc}"
         result = self.client.set_device_property(
-            did="917336882",
+            did=did,
             siid=2,
             piid=1,
             value=on

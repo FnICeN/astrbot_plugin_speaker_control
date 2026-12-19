@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 from astrbot.api.event import filter, AstrMessageEvent, MessageEventResult
 from astrbot.api.star import Context, Star, register
-from astrbot.api import logger
+from astrbot.api import logger, AstrBotConfig
 from pathlib import Path
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .data_manager import MiHomeDataManager
 from .client import DeviceClient
-from .device_config import DeviceConfigError, load_device_did
 
 PLUGIN_NAME = "astrbot_plugin_speaker_control"
 
@@ -15,8 +14,9 @@ PLUGIN_NAME = "astrbot_plugin_speaker_control"
 class MyPlugin(Star):
     data_path = None
     client = None
-    def __init__(self, context: Context):
+    def __init__(self, context: Context, config: AstrBotConfig = None):
         super().__init__(context)
+        self.config = config if config is not None else {}
         self.data_path = Path(get_astrbot_data_path()) / "plugin_data" / self.name
         logger.info("插件数据路径: " + str(self.data_path))
         self.data_manager = MiHomeDataManager(PLUGIN_NAME)
@@ -63,12 +63,11 @@ class MyPlugin(Star):
         Args:
             on(bool): 是否开灯，True为开灯，False为关灯
         '''
-        try:
-            did = load_device_did("night_light_did")
-        except DeviceConfigError as exc:
-            return f"夜灯配置错误：{exc}"
+        did = self.config.get("night_light_did", "")
+        if not isinstance(did, str) or not did.strip():
+            return "夜灯配置错误：请在 AstrBot 插件设置中填写夜灯 DID"
         result = self.client.set_device_property(
-            did=did,
+            did=did.strip(),
             siid=2,
             piid=1,
             value=on

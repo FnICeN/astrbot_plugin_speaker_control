@@ -1,0 +1,9 @@
+{
+  "night_light_did": {
+    "description": "夜灯 DID",
+    "type": "string",
+    "secret": true,
+    "default": "",
+    "hint": "通过“设备列表”指令查询夜灯 DID。"
+  }
+}

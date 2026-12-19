@@ -12,8 +12,8 @@ AstrBot 插件，使用 `mijiaapi` 连接米家设备。
 
 ## 配置夜灯
 
-将 `device_config.example.json` 复制为同目录下的 `device_config.json`，在 `night_light_did` 中填写目标夜灯的 DID。可通过 `设备列表` 指令查询 DID。修改后下次调用夜灯工具即可生效。
+更新并重载插件后，在 AstrBot 管理面板中打开本插件的设置，填写“夜灯 DID”并保存。可通过 `设备列表` 指令查询 DID。设置项由 `_conf_schema.json` 声明，默认留空，不含真实设备号；界面会遮罩输入内容。
 
-`device_config.json` 已加入 `.gitignore`，不会随正常的 Git 提交上传。请勿把真实 DID 填入示例文件。未配置时，夜灯工具会返回配置提示；登录、设备列表和登出仍可使用。
+旧版 `device_config.json` 不再读取。若此前使用该文件，请将其中的 `night_light_did` 填入插件设置。旧文件仍被 `.gitignore` 排除，避免误提交。AstrBot 的界面遮罩不会加密其磁盘配置文件。未配置时，夜灯工具会返回设置提示；登录、设备列表和登出仍可使用。
 
 插件依赖见 `requirements.txt`。
